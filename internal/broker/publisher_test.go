@@ -230,7 +230,7 @@ func TestPublisher_Errors(t *testing.T) {
 		assert.Nil(t, errors)
 	})
 
-	t.Run("Publish with cancelled context returns error", func(t *testing.T) {
+	t.Run("Publish with canceled context returns error", func(t *testing.T) {
 		cfg := config.DefaultConfig()
 		cfg.URI = sharedContainer.URI
 		cfg.Logger = logger.New()

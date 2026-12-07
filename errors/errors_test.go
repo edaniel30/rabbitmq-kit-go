@@ -146,7 +146,7 @@ func TestConsumeError(t *testing.T) {
 	})
 
 	t.Run("ConsumeError Unwrap", func(t *testing.T) {
-		cause := errors.New("consumer cancelled")
+		cause := errors.New("consumer canceled")
 		err := NewConsumeError("orders", cause)
 		unwrapped := errors.Unwrap(err)
 		assert.Equal(t, cause, unwrapped)

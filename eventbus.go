@@ -402,13 +402,13 @@ func (b *EventBus) RequeueAllFromDLQ(ctx context.Context, dlqName string, resetR
 		// Check if we've reached the limit
 		if maxMessages > 0 && requeuedCount >= maxMessages {
 			// Nack remaining message to keep it in DLQ
-			_ = delivery.Nack(false, true)
+			_ = delivery.Nack(false, true) //nolint:errcheck // a failed nack leaves the message unacked, and the broker returns it to the DLQ
 			break
 		}
 
 		// Check context cancellation
 		if ctx.Err() != nil {
-			_ = delivery.Nack(false, true)
+			_ = delivery.Nack(false, true) //nolint:errcheck // a failed nack leaves the message unacked, and the broker returns it to the DLQ
 			return requeuedCount, ctx.Err()
 		}
 
@@ -421,12 +421,12 @@ func (b *EventBus) RequeueAllFromDLQ(ctx context.Context, dlqName string, resetR
 		if err != nil {
 			// Log error - can't access logger directly, continue silently
 			// Nack and requeue in DLQ
-			_ = delivery.Nack(false, true)
+			_ = delivery.Nack(false, true) //nolint:errcheck // a failed nack leaves the message unacked, and the broker returns it to the DLQ
 			continue
 		}
 
 		// Successfully requeued, ack the DLQ message
-		_ = delivery.Ack(false) // Ignore error - can't access logger directly
+		_ = delivery.Ack(false) //nolint:errcheck // no logger here; a failed ack leaves the message in the DLQ
 
 		requeuedCount++
 

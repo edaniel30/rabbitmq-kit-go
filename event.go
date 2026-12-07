@@ -47,7 +47,7 @@ func createDefaultPublishing(ctx context.Context, event Event) (amqp.Publishing,
 		maps.Copy(headersToSend, headers)
 	}
 
-	if traceID, _ := headersToSend["trace_id"].(string); traceID == "" {
+	if traceID, ok := headersToSend["trace_id"].(string); !ok || traceID == "" {
 		if traceID = tracing.TraceID(ctx); traceID == "" {
 			traceID = uuid.New().String()
 		}
