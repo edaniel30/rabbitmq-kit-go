@@ -88,9 +88,10 @@ func NewDLQMessage(ctx *MessageContext) *DLQMessage {
 			}
 
 			// Extract death count
-			if count, ok := firstDeath["count"].(int64); ok {
+			switch count := firstDeath["count"].(type) {
+			case int64:
 				dlqMsg.DeathCount = int(count)
-			} else if count, ok := firstDeath["count"].(int32); ok {
+			case int32:
 				dlqMsg.DeathCount = int(count)
 			}
 
@@ -143,9 +144,9 @@ func (d *DLQMessage) GetDeathInfo() string {
 // This is useful when re-enqueuing a message from DLQ and you want to give it
 // a fresh start with full retry attempts.
 func (d *DLQMessage) ResetRetryCount() *DLQMessage {
-	copy := *d
-	copy.RetryCount = 0
-	return &copy
+	msg := *d
+	msg.RetryCount = 0
+	return &msg
 }
 
 // GetOriginalDestination returns the original queue name where this message failed.

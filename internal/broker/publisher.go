@@ -212,7 +212,7 @@ func (p *Publisher) Close() {
 // The method will block until:
 //   - RabbitMQ confirms the message (ACK/NACK)
 //   - ConfirmTimeout expires
-//   - Context is cancelled
+//   - Context is canceled
 //
 // Example:
 //
@@ -494,7 +494,7 @@ func (p *Publisher) PublishBatchPipeline(ctx context.Context, messages []Publish
 			p.mu.Unlock()
 
 		case <-ctx.Done():
-			// Context cancelled
+			// Context canceled
 			return messageErrors, ctx.Err()
 		}
 	}

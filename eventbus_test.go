@@ -115,7 +115,6 @@ func (e *badEvent) ToMap() map[string]any {
 	return map[string]any{"bad": make(chan int)}
 }
 
-//nolint:unparam // exchange parameter kept for test flexibility
 func newTestEvent(exchange, eventType, message string) Event {
 	return &testEvent{
 		exchange:  exchange,

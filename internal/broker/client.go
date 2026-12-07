@@ -29,9 +29,9 @@ type Client struct {
 //	    rabbitmq.WithURI("amqp://guest:guest@localhost:5672/"),
 //	    rabbitmq.WithPrefetchCount(10),
 //	)
-func New(config config.Config) (*Client, error) {
+func New(cfg config.Config) (*Client, error) {
 	client := &Client{
-		config: config,
+		config: cfg,
 		closed: false,
 		done:   make(chan bool),
 	}
@@ -65,7 +65,7 @@ func (c *Client) connect() error {
 	// Open channel
 	ch, err := conn.Channel()
 	if err != nil {
-		_ = conn.Close()
+		_ = conn.Close() //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
 		return errors.NewConnectionError("open channel", err)
 	}
 
@@ -74,16 +74,16 @@ func (c *Client) connect() error {
 
 	// Setup QoS (prefetch)
 	if err := ch.Qos(c.config.PrefetchCount, 0, false); err != nil {
-		_ = ch.Close()
-		_ = conn.Close()
+		_ = ch.Close()   //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
+		_ = conn.Close() //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
 		return errors.NewConnectionError("set qos", err)
 	}
 
 	// Enable publisher confirms if configured
 	if c.config.PublisherConfirms {
 		if err := ch.Confirm(false); err != nil {
-			_ = ch.Close()
-			_ = conn.Close()
+			_ = ch.Close()   //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
+			_ = conn.Close() //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
 			return errors.NewConnectionError("enable publisher confirms", err)
 		}
 		c.config.Logger.Debug(context.Background(), "Publisher confirms enabled", nil)
@@ -91,8 +91,8 @@ func (c *Client) connect() error {
 
 	// Setup topology (exchanges, queues, bindings)
 	if err := c.setupTopology(); err != nil {
-		_ = ch.Close()
-		_ = conn.Close()
+		_ = ch.Close()   //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
+		_ = conn.Close() //nolint:errcheck // cleanup after a failed setup; the setup error is the one returned
 		return err
 	}
 
@@ -388,11 +388,11 @@ func (c *Client) Close() error {
 	c.closed = true
 
 	if c.channel != nil {
-		_ = c.channel.Close()
+		_ = c.channel.Close() //nolint:errcheck // best-effort: after a broker-side close the channel is already closed
 	}
 
 	if c.conn != nil {
-		_ = c.conn.Close()
+		_ = c.conn.Close() //nolint:errcheck // best-effort: after a connection loss the connection is already closed
 	}
 
 	return nil

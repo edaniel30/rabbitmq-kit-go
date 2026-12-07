@@ -24,11 +24,11 @@ type Consumer struct {
 }
 
 // NewConsumer creates a new Consumer with the given client.
-func NewConsumer(client *Client, publisher *Publisher, router *router.Router) *Consumer {
+func NewConsumer(client *Client, publisher *Publisher, r *router.Router) *Consumer {
 	c := &Consumer{
 		client:    client,
 		publisher: publisher,
-		router:    router,
+		router:    r,
 	}
 
 	// Initialize circuit breaker if enabled
@@ -178,7 +178,7 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 		)
 		// Nack without requeue - let DLX handle it or discard
 		handlerErr = stderrors.New("circuit breaker open, message rejected")
-		_ = messageContext.Nack(false)
+		_ = messageContext.Nack(false) //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 		return
 	}
 
@@ -194,7 +194,7 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 				"trace_id":  traceID,
 			},
 		)
-		_ = messageContext.Ack()
+		_ = messageContext.Ack() //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 		return
 	}
 
@@ -213,7 +213,7 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 		if c.isPermanent(err) {
 			logFields["event_type"] = messageContext.GetType()
 			c.client.config.Logger.Warn(ctx, "Consumer Worker: Handler error (permanent, not retried)", logFields)
-			_ = messageContext.Nack(false)
+			_ = messageContext.Nack(false) //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 			return
 		}
 
@@ -251,7 +251,8 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 					"trace_id":  traceID,
 				},
 			)
-			_ = messageContext.Nack(false) // Nack without requeue (routed to DLX if configured on the queue)
+			// Nack without requeue (routed to DLX if configured on the queue)
+			_ = messageContext.Nack(false) //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 		case retryErr != nil:
 			c.client.config.Logger.Error(
 				ctx,
@@ -262,7 +263,8 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 					"trace_id":  traceID,
 				},
 			)
-			_ = messageContext.Nack(false) // Nack without requeue
+			// Nack without requeue
+			_ = messageContext.Nack(false) //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 		default:
 			// Successfully requeued, ack the original
 			retryCount := messageContext.GetRetryCount() + 1
@@ -275,7 +277,7 @@ func (c *Consumer) processDelivery(queue string, workerID int, delivery amqp.Del
 					"retry_count": retryCount,
 				},
 			)
-			_ = messageContext.Ack()
+			_ = messageContext.Ack() //nolint:errcheck // a failed ack or nack means the channel is gone, and the broker redelivers the message
 		}
 	} else {
 		// Success, acknowledge message
