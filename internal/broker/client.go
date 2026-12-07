@@ -2,6 +2,7 @@ package broker
 
 import (
 	"context"
+	stderrors "errors"
 	"sync"
 	"time"
 
@@ -374,7 +375,9 @@ func (c *Client) GetChannel() (*amqp.Channel, error) {
 	return c.channel, nil
 }
 
-// Close gracefully closes the RabbitMQ connection.
+// Close gracefully closes the RabbitMQ channel and connection and returns
+// their close errors, joined. A channel or connection that the broker or a
+// connection loss already closed is not an error.
 //
 // This method is idempotent and can be called multiple times safely.
 func (c *Client) Close() error {
@@ -387,15 +390,27 @@ func (c *Client) Close() error {
 
 	c.closed = true
 
+	var channelErr, connErr error
 	if c.channel != nil {
-		_ = c.channel.Close() //nolint:errcheck // best-effort: after a broker-side close the channel is already closed
+		channelErr = c.channel.Close()
 	}
-
 	if c.conn != nil {
-		_ = c.conn.Close() //nolint:errcheck // best-effort: after a connection loss the connection is already closed
+		connErr = c.conn.Close()
 	}
 
-	return nil
+	return closeError(channelErr, connErr)
+}
+
+// closeError joins the errors of closing the channel and the connection,
+// dropping amqp.ErrClosed: closing what is already closed is not a failure.
+func closeError(errs ...error) error {
+	var failures []error
+	for _, err := range errs {
+		if err != nil && !stderrors.Is(err, amqp.ErrClosed) {
+			failures = append(failures, err)
+		}
+	}
+	return stderrors.Join(failures...)
 }
 
 // IsConnected returns true if the client has an active connection.
