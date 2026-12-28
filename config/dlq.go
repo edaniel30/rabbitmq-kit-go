@@ -1,5 +1,16 @@
 package config
 
+// Overflow behaviors for a DLQ with a maximum length (see DLQConfig.MaxLength).
+const (
+	// DLQOverflowDropHead discards the oldest messages of a full DLQ to make room
+	// for new ones. This is the default.
+	DLQOverflowDropHead = "drop-head"
+
+	// DLQOverflowRejectPublish refuses new dead-lettered messages while the DLQ is
+	// full; RabbitMQ drops them, so the newest failures are the ones lost.
+	DLQOverflowRejectPublish = "reject-publish"
+)
+
 // DLQConfig holds the configuration for Dead Letter Queue (DLQ) setup.
 //
 // When enabled, the library will automatically:
@@ -37,6 +48,17 @@ type DLQConfig struct {
 	// AutoDelete specifies if the DLX and DLQ should be auto-deleted.
 	// Default: false
 	AutoDelete bool
+
+	// MaxLength caps the number of messages each DLQ holds (x-max-length).
+	// Zero means no cap.
+	// Default: 0
+	MaxLength int
+
+	// Overflow is what RabbitMQ does when a capped DLQ is full (x-overflow):
+	// DLQOverflowDropHead or DLQOverflowRejectPublish. Used only when MaxLength
+	// is set; empty means DLQOverflowDropHead.
+	// Default: ""
+	Overflow string
 }
 
 // DefaultDLQConfig returns a DLQConfig with sensible defaults.
@@ -59,6 +81,22 @@ func DefaultDLQConfig() DLQConfig {
 //	// Returns: "dlq.orders.queue"
 func (c *DLQConfig) GetDLQName(queueName string) string {
 	return c.QueuePrefix + queueName
+}
+
+// QueueArgs returns the arguments to declare each DLQ with: x-max-length and
+// x-overflow when MaxLength is set, nil otherwise.
+func (c *DLQConfig) QueueArgs() map[string]any {
+	if c.MaxLength <= 0 {
+		return nil
+	}
+	overflow := c.Overflow
+	if overflow == "" {
+		overflow = DLQOverflowDropHead
+	}
+	return map[string]any{
+		"x-max-length": int64(c.MaxLength),
+		"x-overflow":   overflow,
+	}
 }
 
 // GetDLXRoutingKey returns the routing key for DLX bindings.

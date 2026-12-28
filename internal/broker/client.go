@@ -267,7 +267,7 @@ func (c *Client) setupDLQ() error {
 			dlqCfg.AutoDelete,
 			false, // exclusive
 			false, // no-wait
-			nil,   // args
+			dlqCfg.QueueArgs(),
 		)
 		if err != nil {
 			return errors.NewTopologyError("declare_dlq", dlqName, err)

@@ -1,6 +1,8 @@
 package broker
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -8,6 +10,7 @@ import (
 	"github.com/edaniel30/rabbitmq-kit-go/config"
 	"github.com/edaniel30/rabbitmq-kit-go/internal/logger"
 	rabbitTest "github.com/edaniel30/rabbitmq-kit-go/testing"
+	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -188,6 +191,87 @@ func TestClient_DLQ(t *testing.T) {
 		defer func() { _ = client.Close() }()
 
 		assert.True(t, client.IsConnected())
+	})
+}
+
+func TestClient_DLQMaxLength_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	// newCappedClient declares queueName with a DLQ capped at two messages.
+	newCappedClient := func(t *testing.T, queueName, overflow string) *Client {
+		t.Helper()
+		cfg := config.DefaultConfig()
+		cfg.URI = sharedContainer.URI
+		cfg.Logger = logger.New()
+		cfg.DLQEnabled = true
+		cfg.DLQConfig.MaxLength = 2
+		cfg.DLQConfig.Overflow = overflow
+		cfg.Queues = []config.QueueConfig{{Name: queueName, Durable: true}}
+
+		client, err := New(cfg)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = client.Close() })
+		return client
+	}
+
+	// deadLetter publishes bodies "1".."n" to the DLX, as RabbitMQ does with
+	// rejected messages, and returns the bodies left in the DLQ, oldest first.
+	deadLetter := func(t *testing.T, client *Client, queueName string, n int) []string {
+		t.Helper()
+		ch, err := client.GetChannel()
+		require.NoError(t, err)
+
+		dlqCfg := client.config.DLQConfig
+		for i := 1; i <= n; i++ {
+			err := ch.PublishWithContext(context.Background(), dlqCfg.ExchangeName,
+				dlqCfg.GetDLXRoutingKey(queueName), false, false,
+				amqp.Publishing{Body: []byte(fmt.Sprint(i))})
+			require.NoError(t, err)
+		}
+
+		dlqName := dlqCfg.GetDLQName(queueName)
+		var bodies []string
+		require.Eventually(t, func() bool {
+			q, err := ch.QueueDeclarePassive(dlqName, true, false, false, false, nil)
+			return err == nil && q.Messages == 2
+		}, 5*time.Second, 50*time.Millisecond)
+		for {
+			msg, ok, err := ch.Get(dlqName, true)
+			require.NoError(t, err)
+			if !ok {
+				return bodies
+			}
+			bodies = append(bodies, string(msg.Body))
+		}
+	}
+
+	t.Run("drop-head by default keeps the newest messages", func(t *testing.T) {
+		client := newCappedClient(t, "capped.drophead.queue", "")
+		assert.Equal(t, []string{"2", "3"}, deadLetter(t, client, "capped.drophead.queue", 3))
+	})
+
+	t.Run("reject-publish keeps the oldest messages", func(t *testing.T) {
+		client := newCappedClient(t, "capped.reject.queue", config.DLQOverflowRejectPublish)
+		assert.Equal(t, []string{"1", "2"}, deadLetter(t, client, "capped.reject.queue", 3))
+	})
+
+	t.Run("capping an existing uncapped DLQ is refused", func(t *testing.T) {
+		cfg := config.DefaultConfig()
+		cfg.URI = sharedContainer.URI
+		cfg.Logger = logger.New()
+		cfg.DLQEnabled = true
+		cfg.Queues = []config.QueueConfig{{Name: "uncapped.queue", Durable: true}}
+
+		client, err := New(cfg)
+		require.NoError(t, err)
+		require.NoError(t, client.Close())
+
+		cfg.DLQConfig.MaxLength = 2
+		_, err = New(cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "dlq.uncapped.queue")
 	})
 }
 

@@ -140,6 +140,19 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	if c.DLQConfig.MaxLength < 0 {
+		return errors.NewConfigFieldError("DLQConfig.MaxLength", "cannot be negative")
+	}
+
+	switch c.DLQConfig.Overflow {
+	case "", DLQOverflowDropHead, DLQOverflowRejectPublish:
+	default:
+		return errors.NewConfigFieldError(
+			"DLQConfig.Overflow",
+			fmt.Sprintf("must be one of: %s, %s (got: %s)", DLQOverflowDropHead, DLQOverflowRejectPublish, c.DLQConfig.Overflow),
+		)
+	}
+
 	// Validate queues
 	for i, q := range c.Queues {
 		if q.Name == "" {
@@ -383,6 +396,40 @@ func WithDLQExchange(exchangeName string) Option {
 func WithDLQPrefix(prefix string) Option {
 	return func(c *Config) {
 		c.DLQConfig.QueuePrefix = prefix
+	}
+}
+
+// WithDLQMaxLength caps each DLQ at n messages (x-max-length). When a DLQ is
+// full, RabbitMQ discards its oldest message to make room for the new one
+// (drop-head) unless WithDLQOverflow says otherwise. Zero means no cap.
+//
+// RabbitMQ refuses to redeclare an existing queue with different arguments, so
+// setting or changing the cap on a DLQ that already exists requires deleting
+// it first (its messages are lost), or capping it with a policy instead.
+//
+// Example:
+//
+//	eventBus, _ := rabbitmq.NewEventBus(
+//	    config.DefaultConfig(),
+//	    config.WithDLQ(true),
+//	    config.WithDLQMaxLength(10000),
+//	)
+//
+// Default: 0 (no cap)
+func WithDLQMaxLength(n int) Option {
+	return func(c *Config) {
+		c.DLQConfig.MaxLength = n
+	}
+}
+
+// WithDLQOverflow sets what RabbitMQ does when a DLQ capped by WithDLQMaxLength
+// is full: config.DLQOverflowDropHead discards the oldest message,
+// config.DLQOverflowRejectPublish drops the new one.
+//
+// Default: config.DLQOverflowDropHead
+func WithDLQOverflow(behavior string) Option {
+	return func(c *Config) {
+		c.DLQConfig.Overflow = behavior
 	}
 }
 
