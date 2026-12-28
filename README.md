@@ -197,7 +197,9 @@ err := eventBus.Publish(ctx, event)
 | `WithPrefetchCount` | `10` | Unacked messages per worker |
 | `WithCircuitBreaker` | `false` | Enable circuit breaker |
 | `WithPermanentErrors` | `nil` | Handler errors that are not retried nor counted by the circuit breaker |
-| `WithDLQEnabled` | `false` | Auto-setup DLQ infrastructure |
+| `WithDLQ` | `false` | Auto-setup DLQ infrastructure |
+| `WithDLQMaxLength` | `0` (no cap) | Maximum messages per DLQ (`x-max-length`) |
+| `WithDLQOverflow` | `drop-head` | What a full DLQ does: `drop-head` or `reject-publish` |
 
 See [Configuration Guide](docs/CONFIGURATION.md) for all options.
 
@@ -249,13 +251,41 @@ See [Circuit Breaker Guide](docs/CIRCUIT_BREAKER.md).
 ```go
 eventBus, _ := rabbitmq.NewEventBus(
     config.DefaultConfig(),
-    config.WithDLQEnabled(true, "dlq."),
+    config.WithDLQ(true),
 )
 
 // Automatically creates:
-// - dlq.exchange (DLX)
+// - dlx.exchange (DLX)
 // - dlq.{queue_name} for each queue
 // - Bindings with proper routing
+```
+
+### Capping the DLQ length
+
+By default a DLQ grows without limit. `WithDLQMaxLength(n)` declares each `dlq.*` queue with
+`x-max-length: n`; when it is full RabbitMQ discards the oldest message (`x-overflow: drop-head`).
+`WithDLQOverflow(config.DLQOverflowRejectPublish)` keeps the oldest messages instead and drops
+new ones.
+
+```go
+eventBus, _ := rabbitmq.NewEventBus(
+    config.DefaultConfig(),
+    config.WithDLQ(true),
+    config.WithDLQMaxLength(10000),
+    config.WithDLQOverflow(config.DLQOverflowDropHead), // default
+)
+```
+
+Messages dropped by the cap are lost: alert on DLQ depth before it is reached.
+
+**Existing DLQs**: RabbitMQ refuses to redeclare a queue with different arguments
+(`PRECONDITION_FAILED - inequivalent arg 'x-max-length'`), so adding, changing or removing the cap on a
+DLQ that already exists makes `NewEventBus` fail until the queue is deleted (its messages are lost)
+and the kit declares it again. To cap existing DLQs without recreating them, leave this option unset
+and apply a policy instead:
+
+```bash
+rabbitmqctl set_policy dlq-max-length '^dlq\.' '{"max-length":10000,"overflow":"drop-head"}' --apply-to queues
 ```
 
 ### Manual DLQ Handler

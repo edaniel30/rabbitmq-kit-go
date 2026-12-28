@@ -146,6 +146,20 @@ func TestConfigOptions(t *testing.T) {
 			},
 		},
 		{
+			name:   "WithDLQMaxLength",
+			option: WithDLQMaxLength(1000),
+			validate: func(t *testing.T, cfg Config) {
+				assert.Equal(t, 1000, cfg.DLQConfig.MaxLength)
+			},
+		},
+		{
+			name:   "WithDLQOverflow",
+			option: WithDLQOverflow(DLQOverflowRejectPublish),
+			validate: func(t *testing.T, cfg Config) {
+				assert.Equal(t, DLQOverflowRejectPublish, cfg.DLQConfig.Overflow)
+			},
+		},
+		{
 			name:   "WithExchanges",
 			option: WithExchanges([]ExchangeConfig{{Name: "test.exchange", Type: "direct"}}),
 			validate: func(t *testing.T, cfg Config) {
@@ -204,6 +218,17 @@ func TestConfigOptions(t *testing.T) {
 }
 
 func TestConfigValidation(t *testing.T) {
+	t.Run("valid capped DLQ", func(t *testing.T) {
+		for _, overflow := range []string{"", DLQOverflowDropHead, DLQOverflowRejectPublish} {
+			cfg := DefaultConfig()
+			WithURI("amqp://localhost:5672")(&cfg)
+			WithDLQ(true)(&cfg)
+			WithDLQMaxLength(100)(&cfg)
+			WithDLQOverflow(overflow)(&cfg)
+			assert.NoError(t, cfg.Validate(), overflow)
+		}
+	})
+
 	t.Run("valid config", func(t *testing.T) {
 		cfg := DefaultConfig()
 		WithURI("amqp://localhost:5672")(&cfg)
@@ -256,6 +281,16 @@ func TestConfigValidation(t *testing.T) {
 				name:     "exchange without type",
 				setup:    func(cfg *Config) { cfg.URI = "amqp://test"; cfg.Exchanges = []ExchangeConfig{{Name: "test"}} },
 				errorMsg: "Exchanges[0].Type",
+			},
+			{
+				name:     "negative DLQ MaxLength",
+				setup:    func(cfg *Config) { cfg.URI = "amqp://test"; cfg.DLQConfig.MaxLength = -1 },
+				errorMsg: "DLQConfig.MaxLength",
+			},
+			{
+				name:     "unknown DLQ Overflow",
+				setup:    func(cfg *Config) { cfg.URI = "amqp://test"; cfg.DLQConfig.Overflow = "reject-publish-dlx" },
+				errorMsg: "DLQConfig.Overflow",
 			},
 			{
 				name:     "queue without name",
@@ -319,6 +354,28 @@ func TestDLQConfig(t *testing.T) {
 		assert.Equal(t, "dlq.payments", cfg.GetDLQName("payments"))
 	})
 
+	t.Run("QueueArgs", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			maxLength int
+			overflow  string
+			expected  map[string]any
+		}{
+			{"no cap by default", 0, "", nil},
+			{"overflow ignored without cap", 0, DLQOverflowRejectPublish, nil},
+			{"cap defaults to drop-head", 500, "", map[string]any{"x-max-length": int64(500), "x-overflow": "drop-head"}},
+			{"cap with reject-publish", 500, DLQOverflowRejectPublish, map[string]any{"x-max-length": int64(500), "x-overflow": "reject-publish"}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				cfg := DefaultDLQConfig()
+				cfg.MaxLength = tt.maxLength
+				cfg.Overflow = tt.overflow
+				assert.Equal(t, tt.expected, cfg.QueueArgs())
+			})
+		}
+	})
+
 	t.Run("GetDLXRoutingKey", func(t *testing.T) {
 		cfg := DefaultDLQConfig()
 		assert.Equal(t, "orders.queue", cfg.GetDLXRoutingKey("orders.queue"))
@@ -351,5 +408,15 @@ func TestQueueConfig(t *testing.T) {
 		assert.False(t, dlq.AutoDelete)
 		require.Len(t, dlq.RoutingKeys, 1)
 		assert.Equal(t, "payments", dlq.RoutingKeys[0])
+		assert.Nil(t, dlq.Args)
+	})
+
+	t.Run("CreateDLQQueue with max length", func(t *testing.T) {
+		dlqCfg := DefaultDLQConfig()
+		dlqCfg.MaxLength = 10
+
+		dlq := CreateDLQQueue(QueueConfig{Name: "payments"}, dlqCfg)
+
+		assert.Equal(t, map[string]any{"x-max-length": int64(10), "x-overflow": "drop-head"}, dlq.Args)
 	})
 }
