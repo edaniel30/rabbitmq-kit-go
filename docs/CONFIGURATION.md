@@ -230,16 +230,26 @@ See [Circuit Breaker Guide](CIRCUIT_BREAKER.md) for details.
 Automatically create DLQ infrastructure:
 
 ```go
-config.WithDLQEnabled(
-    true,    // enabled
-    "dlq.",  // prefix for DLQ names
-)
+config.WithDLQ(true)
+config.WithDLQPrefix("dlq.") // prefix for DLQ names (default)
 ```
 
 **Creates**:
-- DLX exchange: `dlq.exchange`
+- DLX exchange: `dlx.exchange`
 - DLQ for each queue: `dlq.{queue_name}`
 - Bindings with routing key: `{queue_name}`
+
+### WithDLQMaxLength / WithDLQOverflow
+
+```go
+config.WithDLQMaxLength(10000)                          // x-max-length on every dlq.* queue
+config.WithDLQOverflow(config.DLQOverflowRejectPublish) // default: config.DLQOverflowDropHead
+```
+
+**Default**: no cap. When a capped DLQ is full, `drop-head` discards its oldest message and
+`reject-publish` drops the new one. RabbitMQ refuses to redeclare an existing queue with different
+arguments, so capping a DLQ that already exists requires deleting it first, or a policy instead.
+See [Capping the DLQ length](DLQ.md#capping-the-dlq-length).
 
 ### Manual DLQ Setup
 
@@ -297,7 +307,8 @@ eventBus, err := rabbitmq.NewEventBus(
     config.WithPrefetchCount(20),
     config.WithMaxRetries(5),
     config.WithCircuitBreaker(true, 10, 30*time.Second, 5),
-    config.WithDLQEnabled(true, "dlq."),
+    config.WithDLQ(true),
+    config.WithDLQMaxLength(10000),
     config.WithReconnectDelay(10 * time.Second),
     config.WithTimeout(15 * time.Second),
 )

@@ -78,6 +78,6 @@ func CreateDLQQueue(mainQueue QueueConfig, dlqConfig DLQConfig) QueueConfig {
 		Durable:     dlqConfig.Durable,
 		AutoDelete:  dlqConfig.AutoDelete,
 		Exclusive:   false,
-		Args:        nil,
+		Args:        dlqConfig.QueueArgs(),
 	}
 }
